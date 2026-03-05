@@ -1,0 +1,105 @@
+# @package _global_
+
+# 1. 继承官方预设 (这一步会自动补全 gpu_gpu, navmesh 等所有参数)
+defaults:
+  - /habitat: habitat_config_base
+  - /habitat/task: vln_r2r
+  # 关键：从 sensor_setups 加载 RGBD 配置，挂载到 main_agent
+  - /habitat/simulator/sensor_setups@habitat.simulator.agents.main_agent: rgbd_agent
+  - /habitat/dataset/vln: mp3d_r2r
+  - /habitat/task/lab_sensors:
+    - gps_sensor
+    - compass_sensor
+  - _self_
+
+# 2. 覆盖你的本地环境设置
+habitat:
+  environment:
+    max_episode_steps: 500
+
+  dataset:
+    type: "R2RVLN-v1"
+    split: "train"
+    # 你的自定义数据路径
+    data_path: "data/datasets/r2r/{split}/{split}.json.gz"
+    scenes_dir: "data/scene_datasets/"
+  
+  simulator:
+    agents:
+      main_agent:
+        sim_sensors:
+          rgb_sensor:
+            width: 256
+            height: 256
+          depth_sensor:
+            width: 256
+            height: 256
+            min_depth: 0.0
+            max_depth: 10.0
+    forward_step_size: 0.25
+    turn_angle: 15
+    habitat_sim_v0:
+      gpu_device_id: 0
+
+  task:
+    type: "VLN-v0"
+    measurements:
+      distance_to_goal:
+        type: DistanceToGoal
+        distance_to: POINT
+      success:
+        type: Success
+        success_distance: 3.0
+      spl:
+        type: SPL
+      oracle_success:
+        type: OracleSuccess
+      oracle_navigation_error:
+        type: OracleNavigationError
+      distance_to_goal_reward:
+        type: DistanceToGoalReward
+    reward_measure: "distance_to_goal_reward"
+    success_measure: "spl"
+    goal_sensor_uuid: pointgoal_with_gps_compass
+
+
+
+
+# 2. 你的核心 PPO 配置（完全保留，并补齐缺失键）
+habitat_baselines:
+# 使用 + 号强制注入，否则会报你看到的那个 ConfigKeyError
+
+  verbose: False
+  trainer_name: "ppo"
+  torch_gpu_id: 4
+  tensorboard_dir: "tb"
+  video_dir: "video_dir"
+  
+  # 资源与保存调度
+  num_environments: 2
+  checkpoint_folder: "data/checkpoints"
+  num_updates: 20000
+  log_interval: 10
+  checkpoint_interval: -1
+  total_num_steps: -1.0 # 既然你用了 num_updates，这个就设为 -1
+
+  rl:
+    ppo:
+      # PPO 核心超参
+      clip_param: 0.2
+      ppo_epoch: 4
+      num_mini_batch: 1
+      value_loss_coef: 0.5
+      entropy_coef: 0.02
+      lr: 2.5e-4
+      eps: 1.0e-5
+      max_grad_norm: 0.5
+      num_steps: 128          
+      hidden_size: 512       
+    
+# 【核心修复】必须嵌套一层 agent 的名字 (main_agent)
+    policy:
+      main_agent:
+        name: "R2RDiscretePolicy"
+        # 【核心修复】指定动作分布类型为离散分类分布
+        action_distribution_type: "categorical"
